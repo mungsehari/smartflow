@@ -1,8 +1,17 @@
 import type {
+  AuditLog,
+  DashboardSummary,
+  ExecutionStatus,
+  Integration,
+  IntegrationProvider,
   Organization,
   OrganizationMember,
   TokenResponse,
   User,
+  WebhookIngestResponse,
+  Workflow,
+  WorkflowExecution,
+  WorkflowExecutionDetail,
 } from "@/types";
 
 const API_URL =
@@ -10,6 +19,7 @@ const API_URL =
 
 const ACCESS_TOKEN_KEY = "smartflow_access_token";
 const REFRESH_TOKEN_KEY = "smartflow_refresh_token";
+const ACTIVE_ORG_KEY = "smartflow_active_org_id";
 
 export function getTokens(): {
   accessToken: string | null;
@@ -32,11 +42,22 @@ export function setTokens(tokens: TokenResponse): void {
 export function clearTokens(): void {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
+  localStorage.removeItem(ACTIVE_ORG_KEY);
+}
+
+export function getActiveOrgId(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(ACTIVE_ORG_KEY);
+}
+
+export function setActiveOrgId(orgId: string): void {
+  localStorage.setItem(ACTIVE_ORG_KEY, orgId);
 }
 
 async function request<T>(
   path: string,
   options: RequestInit = {},
+  orgId?: string | null,
   retry = true
 ): Promise<T> {
   const { accessToken, refreshToken } = getTokens();
@@ -46,6 +67,9 @@ async function request<T>(
   }
   if (accessToken) {
     headers.set("Authorization", `Bearer ${accessToken}`);
+  }
+  if (orgId) {
+    headers.set("X-Organization-Id", orgId);
   }
 
   const res = await fetch(`${API_URL}${path}`, {
@@ -62,7 +86,7 @@ async function request<T>(
     if (refreshRes.ok) {
       const newTokens: TokenResponse = await refreshRes.json();
       setTokens(newTokens);
-      return request<T>(path, options, false);
+      return request<T>(path, options, orgId, false);
     }
     clearTokens();
   }
@@ -77,9 +101,13 @@ async function request<T>(
         message = data.detail[0].msg;
       }
     } catch {
-      // ignore non-JSON error bodies
+      // ignore
     }
     throw new Error(message);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
   }
 
   return res.json() as Promise<T>;
@@ -123,5 +151,124 @@ export const api = {
     return request<OrganizationMember[]>(
       `/organizations/${organizationId}/members`
     );
+  },
+
+  // Integrations
+  listIntegrations(orgId: string) {
+    return request<Integration[]>("/integrations", {}, orgId);
+  },
+
+  connectIntegration(
+    orgId: string,
+    payload: { provider: IntegrationProvider; name?: string; mode?: string }
+  ) {
+    return request<Integration>(
+      "/integrations/connect",
+      { method: "POST", body: JSON.stringify(payload) },
+      orgId
+    );
+  },
+
+  disconnectIntegration(orgId: string, integrationId: string) {
+    return request<void>(
+      `/integrations/${integrationId}`,
+      { method: "DELETE" },
+      orgId
+    );
+  },
+
+  // Workflows
+  listWorkflows(orgId: string) {
+    return request<Workflow[]>("/workflows", {}, orgId);
+  },
+
+  createWorkflow(
+    orgId: string,
+    payload: {
+      name: string;
+      description?: string;
+      definition: Record<string, unknown>;
+    }
+  ) {
+    return request<Workflow>(
+      "/workflows",
+      { method: "POST", body: JSON.stringify(payload) },
+      orgId
+    );
+  },
+
+  activateWorkflow(orgId: string, workflowId: string) {
+    return request<Workflow>(
+      `/workflows/${workflowId}/activate`,
+      { method: "POST" },
+      orgId
+    );
+  },
+
+  deactivateWorkflow(orgId: string, workflowId: string) {
+    return request<Workflow>(
+      `/workflows/${workflowId}/deactivate`,
+      { method: "POST" },
+      orgId
+    );
+  },
+
+  testWorkflow(
+    orgId: string,
+    workflowId: string,
+    payload?: Record<string, unknown>,
+    inline = true
+  ) {
+    return request<WorkflowExecution>(
+      `/workflows/${workflowId}/test?inline=${inline}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ payload: payload || { lead: { id: "lead_test", name: "Rahul Sharma", email: "rahul@example.com", source: "Website" } } }),
+      },
+      orgId
+    );
+  },
+
+  // Webhooks (simulator)
+  simulateZohoWebhook(
+    integrationId: string,
+    payload: { event_key?: string; event_type?: string; lead: Record<string, unknown> },
+    inline = true
+  ) {
+    return request<WebhookIngestResponse>(
+      `/webhooks/zoho/${integrationId}?inline=${inline}`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  },
+
+  // Executions
+  listExecutions(orgId: string, statusFilter?: ExecutionStatus) {
+    const q = statusFilter ? `?status=${statusFilter}` : "";
+    return request<WorkflowExecution[]>(`/executions${q}`, {}, orgId);
+  },
+
+  getExecution(orgId: string, executionId: string) {
+    return request<WorkflowExecutionDetail>(
+      `/executions/${executionId}`,
+      {},
+      orgId
+    );
+  },
+
+  retryExecution(orgId: string, executionId: string, inline = true) {
+    return request<WorkflowExecution>(
+      `/executions/${executionId}/retry?inline=${inline}`,
+      { method: "POST" },
+      orgId
+    );
+  },
+
+  // Dashboard & Audit
+  getDashboardSummary(orgId: string) {
+    return request<DashboardSummary>("/dashboard/summary", {}, orgId);
+  },
+
+  listAuditLogs(orgId: string) {
+    return request<AuditLog[]>("/audit-logs", {}, orgId);
   },
 };

@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     API_V1_PREFIX: str = "/api/v1"
 
-    DATABASE_URL: str = "postgresql+psycopg://smartflow:smartflow@localhost:55433/smartflow"
+    DATABASE_URL: str = "postgresql+psycopg://postgres:hari0412@localhost:55433/smartflow"
     REDIS_URL: str = "redis://localhost:6380/0"
 
     JWT_SECRET_KEY: str = "dev-super-secret-jwt-key-change-in-production-32chars"

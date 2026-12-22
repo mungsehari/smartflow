@@ -1,215 +1,225 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
-import { api, getTokens } from "@/lib/api";
-import type { Organization, OrganizationMember, User } from "@/types";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import DashboardShell from "@/components/DashboardShell";
+import { api } from "@/lib/api";
+import type { DashboardSummary, Integration } from "@/types";
 
-export default function DashboardPage() {
-  const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-  const [organizations, setOrganizations] = useState<Organization[]>([]);
-  const [selectedOrg, setSelectedOrg] = useState<Organization | null>(null);
-  const [members, setMembers] = useState<OrganizationMember[]>([]);
-  const [newOrgName, setNewOrgName] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
+function OverviewContent({ orgId }: { orgId: string }) {
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [integrations, setIntegrations] = useState<Integration[]>([]);
+  const [simulating, setSimulating] = useState(false);
+  const [simMessage, setSimMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const { accessToken } = getTokens();
-    if (!accessToken) {
-      router.replace("/login");
-      return;
-    }
-
-    async function load() {
-      try {
-        const [me, orgs] = await Promise.all([
-          api.getMe(),
-          api.listOrganizations(),
-        ]);
-        setUser(me);
-        setOrganizations(orgs);
-        if (orgs.length > 0) {
-          setSelectedOrg(orgs[0]);
-        }
-      } catch {
-        api.logout();
-        router.replace("/login");
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, [router]);
-
-  useEffect(() => {
-    if (!selectedOrg) {
-      setMembers([]);
-      return;
-    }
-    api
-      .listMembers(selectedOrg.id)
-      .then(setMembers)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Failed to load members"),
-      );
-  }, [selectedOrg]);
-
-  async function handleCreateOrg(e: FormEvent) {
-    e.preventDefault();
-    if (!newOrgName.trim()) return;
-    setError(null);
-    setCreating(true);
+  const loadData = useCallback(async () => {
     try {
-      const created = await api.createOrganization({ name: newOrgName.trim() });
-      setOrganizations((prev) => [created, ...prev]);
-      setSelectedOrg(created);
-      setNewOrgName("");
+      const [sum, ints] = await Promise.all([
+        api.getDashboardSummary(orgId),
+        api.listIntegrations(orgId),
+      ]);
+      setSummary(sum);
+      setIntegrations(ints);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not create organization",
-      );
-    } finally {
-      setCreating(false);
+      setError(err instanceof Error ? err.message : "Failed to load summary");
     }
-  }
+  }, [orgId]);
 
-  function handleLogout() {
-    api.logout();
-    router.push("/login");
-  }
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
-  if (loading) {
-    return (
-      <main className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center">
-        Loading SmartFlow...
-      </main>
-    );
+  const zohoIntegration = integrations.find(
+    (i) => i.provider === "zoho_crm" && i.status === "CONNECTED"
+  );
+
+  async function handleSimulateLead() {
+    if (!zohoIntegration) return;
+    setSimulating(true);
+    setSimMessage(null);
+    setError(null);
+    try {
+      const leadId = `lead_${Date.now()}`;
+      const res = await api.simulateZohoWebhook(zohoIntegration.id, {
+        event_key: `zoho.lead.created:${leadId}`,
+        event_type: "zoho.lead.created",
+        lead: {
+          id: leadId,
+          name: "Rahul Sharma",
+          email: "rahul.sharma@example.com",
+          source: "Website",
+        },
+      });
+      setSimMessage(
+        `Webhook ${res.status}: triggered ${res.triggered_executions.length} workflow execution(s).`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Simulation failed");
+    } finally {
+      setSimulating(false);
+    }
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/60 px-6 py-4 flex items-center justify-between">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Dashboard Overview</h1>
+          <p className="text-sm text-slate-400">
+            Monitor workflows, integrations, and recent execution runs.
+          </p>
+        </div>
+
         <div className="flex items-center gap-3">
-          <span className="text-lg font-bold text-white">SmartFlow</span>
-          <span className="rounded bg-indigo-500/20 px-2 py-0.5 text-xs text-indigo-300">
-            Milestone 1
-          </span>
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-slate-300">
-            {user?.name} ({user?.email})
-          </span>
-          <button
-            onClick={handleLogout}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition"
-          >
-            Sign Out
-          </button>
-        </div>
-      </header>
-
-      <div className="max-w-5xl mx-auto p-6 space-y-6">
-        {error && (
-          <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-            {error}
-          </div>
-        )}
-
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-          <h2 className="text-lg font-semibold">Create Organization</h2>
-          <form onSubmit={handleCreateOrg} className="flex gap-3">
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={newOrgName}
-              onChange={(e) => setNewOrgName(e.target.value)}
-              placeholder="e.g. Acme Automations"
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            />
+          {zohoIntegration ? (
             <button
-              type="submit"
-              disabled={creating}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition"
+              onClick={handleSimulateLead}
+              disabled={simulating}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 transition"
             >
-              {creating ? "Creating..." : "Create"}
+              {simulating ? "Simulating..." : "Simulate Zoho Lead Event"}
             </button>
-          </form>
-        </section>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-            <h2 className="text-lg font-semibold">
-              Your Organizations ({organizations.length})
-            </h2>
-            {organizations.length === 0 ? (
-              <p className="text-sm text-slate-400">
-                No organizations yet. Create your first organization above.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {organizations.map((org) => (
-                  <li key={org.id}>
-                    <button
-                      onClick={() => setSelectedOrg(org)}
-                      className={`w-full text-left rounded-xl border p-3 transition ${
-                        selectedOrg?.id === org.id
-                          ? "border-indigo-500 bg-indigo-500/10"
-                          : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-white">
-                          {org.name}
-                        </span>
-                        <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                          {org.role}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-1">
-                        slug: {org.slug}
-                      </p>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-            <h2 className="text-lg font-semibold">
-              {selectedOrg
-                ? `${selectedOrg.name} — Members`
-                : "Organization Members"}
-            </h2>
-            {!selectedOrg ? (
-              <p className="text-sm text-slate-400">
-                Select an organization to view members.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {members.map((m) => (
-                  <li
-                    key={m.id}
-                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-3"
-                  >
-                    <div>
-                      <p className="text-sm font-medium text-white">{m.name}</p>
-                      <p className="text-xs text-slate-400">{m.email}</p>
-                    </div>
-                    <span className="rounded bg-indigo-500/20 px-2 py-0.5 text-xs text-indigo-300">
-                      {m.role}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          ) : (
+            <Link
+              href="/dashboard/integrations"
+              className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-sm font-medium text-indigo-300 hover:bg-indigo-500/20 transition"
+            >
+              Connect Zoho CRM to Simulate
+            </Link>
+          )}
         </div>
       </div>
-    </main>
+
+      {simMessage && (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          {simMessage}
+        </div>
+      )}
+      {error && (
+        <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+
+      {summary && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+              <p className="text-xs text-slate-400">Total Workflows</p>
+              <p className="text-3xl font-bold mt-1">
+                {summary.total_workflows}
+              </p>
+              <p className="text-xs text-indigo-400 mt-1">
+                {summary.active_workflows} active
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+              <p className="text-xs text-slate-400">Successful Runs</p>
+              <p className="text-3xl font-bold text-emerald-400 mt-1">
+                {summary.successful_executions}
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                of {summary.total_executions} total
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+              <p className="text-xs text-slate-400">Failed / Retrying</p>
+              <p className="text-3xl font-bold text-rose-400 mt-1">
+                {summary.failed_executions + summary.retrying_executions}
+              </p>
+              <p className="text-xs text-amber-400 mt-1">
+                {summary.retrying_executions} retrying
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+              <p className="text-xs text-slate-400">Connected Apps</p>
+              <p className="text-3xl font-bold mt-1">
+                {summary.connected_integrations}
+              </p>
+              <Link
+                href="/dashboard/integrations"
+                className="text-xs text-indigo-400 hover:underline mt-1 inline-block"
+              >
+                Manage apps →
+              </Link>
+            </div>
+          </div>
+
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Recent Executions</h2>
+              <Link
+                href="/dashboard/executions"
+                className="text-xs text-indigo-400 hover:underline"
+              >
+                View all →
+              </Link>
+            </div>
+
+            {summary.recent_executions.length === 0 ? (
+              <p className="text-sm text-slate-400">
+                No executions yet. Create &amp; activate a workflow, then test
+                or simulate a Zoho lead event.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-800 text-xs text-slate-400">
+                    <tr>
+                      <th className="py-2 pr-4">Execution ID</th>
+                      <th className="py-2 pr-4">Status</th>
+                      <th className="py-2 pr-4">Attempts</th>
+                      <th className="py-2 pr-4">Created</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {summary.recent_executions.map((ex) => (
+                      <tr key={ex.id}>
+                        <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
+                          {ex.id.slice(0, 8)}...
+                        </td>
+                        <td className="py-2.5 pr-4">
+                          <span
+                            className={`rounded px-2 py-0.5 text-xs font-medium ${
+                              ex.status === "SUCCESS"
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : ex.status === "FAILED"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : ex.status === "RETRYING"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-slate-800 text-slate-300"
+                            }`}
+                          >
+                            {ex.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-4 text-slate-300">
+                          {ex.attempt_count}/{ex.max_attempts}
+                        </td>
+                        <td className="py-2.5 pr-4 text-xs text-slate-400">
+                          {new Date(ex.created_at).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <DashboardShell>
+      {({ activeOrg }) =>
+        activeOrg ? <OverviewContent orgId={activeOrg.id} /> : null
+      }
+    </DashboardShell>
   );
 }

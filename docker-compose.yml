@@ -4,15 +4,15 @@ services:
     container_name: smartflow-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: smartflow
-      POSTGRES_PASSWORD: smartflow
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: hari0412
       POSTGRES_DB: smartflow
     ports:
       - "55433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U smartflow -d smartflow"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d smartflow"]
       interval: 5s
       timeout: 5s
       retries: 5
