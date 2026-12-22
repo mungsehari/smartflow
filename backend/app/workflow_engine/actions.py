@@ -4,6 +4,7 @@ from typing import Any
 from app.integrations.http import execute_http_request
 from app.integrations.jira import JiraAdapter
 from app.integrations.zoho import ZohoCRMAdapter
+from app.ml import predict_lead
 from app.workflow_engine.conditions import get_nested_value
 
 _TEMPLATE_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}")
@@ -32,6 +33,11 @@ def execute_action(action: dict[str, Any], payload: dict[str, Any]) -> dict[str,
 
     if action_type == "zoho.update_record":
         return ZohoCRMAdapter().update_record(config, payload)
+
+    if action_type == "ai.predict":
+        if config.get("simulate_failure"):
+            raise RuntimeError("Simulated AI model inference failure")
+        return predict_lead(payload, model_path=config.get("model_path"))
 
     if action_type == "http.request":
         body = config.get("body", payload)

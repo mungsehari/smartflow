@@ -37,37 +37,56 @@ function WorkflowsContent({ orgId }: { orgId: string }) {
     setError(null);
     setMessage(null);
     try {
-      const actionConfig: Record<string, unknown> =
-        actionType === "jira.create_issue"
-          ? {
-              project_key: projectKey,
-              summary_template: summaryTemplate,
-              simulate_failure: simulateFailure,
-            }
-          : actionType === "zoho.update_record"
-          ? {
-              module: "Leads",
-              fields: { Lead_Status: "Contacted" },
-              simulate_failure: simulateFailure,
-            }
-          : {
-              method: "POST",
-              url: "https://httpbin.org/post",
-              simulate_failure: simulateFailure,
-            };
+      const actions =
+        actionType === "ai_then_jira"
+          ? [
+              {
+                type: "ai.predict",
+                name: "AI Lead Classifier (.pt)",
+                config: { simulate_failure: simulateFailure },
+              },
+              {
+                type: "jira.create_issue",
+                name: "Create Jira Issue",
+                config: {
+                  project_key: projectKey,
+                  summary_template: `[{{steps.0.label}}] ${summaryTemplate}`,
+                },
+              },
+            ]
+          : [
+              {
+                type: actionType,
+                name: actionType,
+                config:
+                  actionType === "ai.predict"
+                    ? { simulate_failure: simulateFailure }
+                    : actionType === "jira.create_issue"
+                    ? {
+                        project_key: projectKey,
+                        summary_template: summaryTemplate,
+                        simulate_failure: simulateFailure,
+                      }
+                    : actionType === "zoho.update_record"
+                    ? {
+                        module: "Leads",
+                        fields: { Lead_Status: "Contacted" },
+                        simulate_failure: simulateFailure,
+                      }
+                    : {
+                        method: "POST",
+                        url: "https://httpbin.org/post",
+                        simulate_failure: simulateFailure,
+                      },
+              },
+            ];
 
       await api.createWorkflow(orgId, {
         name: name.trim(),
         definition: {
           trigger: { type: triggerType },
           conditions: [],
-          actions: [
-            {
-              type: actionType,
-              name: actionType,
-              config: actionConfig,
-            },
-          ],
+          actions,
         },
       });
       setName("");
@@ -166,12 +185,14 @@ function WorkflowsContent({ orgId }: { orgId: string }) {
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
             >
               <option value="jira.create_issue">Create Jira Issue (Mock)</option>
+              <option value="ai.predict">AI Lead Classifier (.pt Model)</option>
+              <option value="ai_then_jira">AI Classifier (.pt) → Create Jira Issue</option>
               <option value="zoho.update_record">Update Zoho Record (Mock)</option>
               <option value="http.request">Send HTTP Request</option>
             </select>
           </div>
 
-          {actionType === "jira.create_issue" && (
+          {(actionType === "jira.create_issue" || actionType === "ai_then_jira") && (
             <>
               <div>
                 <label className="block text-xs text-slate-400 mb-1">

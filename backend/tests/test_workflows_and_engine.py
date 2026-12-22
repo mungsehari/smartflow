@@ -206,3 +206,63 @@ def test_workflow_failure_retry_and_manual_retry(client: TestClient) -> None:
     assert retry_res.status_code == 200
     assert retry_res.json()["status"] == "SUCCESS"
     assert retry_res.json()["attempt_count"] == 2
+
+
+def test_pytorch_ai_predict_chained_with_jira(client: TestClient) -> None:
+    headers, _ = _setup_user_and_org(
+        client, "AI Owner", "ai@example.com", "AI Org"
+    )
+
+    wf_res = client.post(
+        "/api/v1/workflows",
+        json={
+            "name": "AI Lead Scoring to Jira",
+            "definition": {
+                "trigger": {"type": "zoho.lead.created"},
+                "conditions": [],
+                "actions": [
+                    {
+                        "type": "ai.predict",
+                        "name": "Classify Lead (.pt)",
+                        "config": {},
+                    },
+                    {
+                        "type": "jira.create_issue",
+                        "name": "Create Priority Jira Task",
+                        "config": {
+                            "project_key": "CRM",
+                            "summary_template": "[{{steps.0.label}}] New lead: {{lead.name}}",
+                        },
+                    },
+                ],
+            },
+        },
+        headers=headers,
+    )
+    assert wf_res.status_code == 201, wf_res.text
+    wf_id = wf_res.json()["id"]
+
+    test_res = client.post(
+        f"/api/v1/workflows/{wf_id}/test?inline=true",
+        json={
+            "payload": {
+                "lead": {
+                    "id": "lead_ai_1",
+                    "name": "Priya Patel",
+                    "source": "Website",
+                    "notes": "Enterprise pricing demo urgent for 50 seats",
+                }
+            }
+        },
+        headers=headers,
+    )
+    assert test_res.status_code == 200, test_res.text
+    exec_id = test_res.json()["id"]
+
+    detail = client.get(f"/api/v1/executions/{exec_id}", headers=headers)
+    assert detail.status_code == 200
+    steps = detail.json()["steps"]
+    assert len(steps) == 2
+    assert steps[0]["output_data"]["label"] == "HOT_LEAD"
+    assert steps[0]["output_data"]["confidence"] > 0.7
+    assert steps[1]["output_data"]["summary"] == "[HOT_LEAD] New lead: Priya Patel"

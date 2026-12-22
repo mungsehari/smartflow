@@ -13,3 +13,4 @@ celery>=5.4.0
 redis>=5.2.0
 pytest>=8.3.0
 httpx>=0.28.0
+torch>=2.5.0

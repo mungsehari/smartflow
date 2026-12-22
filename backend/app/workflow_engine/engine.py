@@ -98,6 +98,10 @@ class WorkflowEngine:
             return execution
 
         try:
+            runtime_context: dict = {
+                **execution.trigger_payload,
+                "steps": {},
+            }
             for idx, action in enumerate(actions):
                 step = ExecutionStep(
                     execution_id=execution.id,
@@ -112,7 +116,8 @@ class WorkflowEngine:
                 self.db.flush()
 
                 try:
-                    output = execute_action(action, execution.trigger_payload)
+                    output = execute_action(action, runtime_context)
+                    runtime_context["steps"][str(idx)] = output
                     step.status = StepStatus.SUCCESS
                     step.output_data = output
                     step.completed_at = datetime.now(timezone.utc)
